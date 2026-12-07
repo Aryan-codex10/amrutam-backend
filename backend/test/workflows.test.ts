@@ -36,6 +36,7 @@ test(
         patientEmail = `test-patient-${suffix}@example.test`,
         doctorEmail = `test-doctor-${suffix}@example.test`,
         otherEmail = `test-other-${suffix}@example.test`,
+        unenrolledEmail = `test-unenrolled-${suffix}@example.test`,
         pass = "safe-integration-password-123";
       let r = await app.inject({
         method: "POST",
@@ -85,19 +86,26 @@ test(
         )
       ).rows[0];
       assert.ok(!Buffer.from(pRow.email).includes(Buffer.from(patientEmail)));
-      async function makeDoctor(email: string, name: string) {
+      async function makeDoctor(
+        email: string,
+        name: string,
+        mfaEnabled = true,
+      ) {
         const sec = (await import("../src/security.js")).demoTotpSecret(email),
           id = randomUUID(),
           docId = randomUUID();
         await setup.query(
-          "INSERT INTO users(id,email,email_lookup_hash,password_hash,role,mfa_secret,mfa_enabled) VALUES($1,$2,$3,$4,$5,$6,true)",
+          "INSERT INTO users(id,email,email_lookup_hash,password_hash,role,mfa_secret,mfa_enabled) VALUES($1,$2,$3,$4,$5,$6,$7)",
           [
             id,
             (await import("../src/security.js")).encrypt(email),
             (await import("../src/security.js")).lookupHash(email),
             await (await import("bcrypt")).hash(pass, 4),
             "doctor",
-            (await import("../src/security.js")).encrypt(sec),
+            mfaEnabled
+              ? (await import("../src/security.js")).encrypt(sec)
+              : null,
+            mfaEnabled,
           ],
         );
         await setup.query(
@@ -108,6 +116,45 @@ test(
       }
       const doctor = await makeDoctor(doctorEmail, "Integration Doctor"),
         other = await makeDoctor(otherEmail, "Other Doctor");
+      await makeDoctor(unenrolledEmail, "Unenrolled Doctor", false);
+      const unenrolledLogin = await app.inject({
+        method: "POST",
+        url: "/api/v1/auth/login",
+        payload: { email: unenrolledEmail, password: pass },
+      });
+      assert.equal(unenrolledLogin.statusCode, 200);
+      assert.equal(unenrolledLogin.json().mfa_enabled, false);
+      const unenrolledHeaders = {
+        authorization: `Bearer ${unenrolledLogin.json().access_token}`,
+      };
+      const mfaSetup = await app.inject({
+        method: "POST",
+        url: "/api/v1/auth/mfa/setup",
+        headers: unenrolledHeaders,
+      });
+      assert.equal(mfaSetup.statusCode, 200, mfaSetup.body);
+      const setupCode = (await import("../src/security.js")).totpCounter(
+        mfaSetup.json().secret,
+        Math.floor(Date.now() / 30000),
+      );
+      const verified = await app.inject({
+        method: "POST",
+        url: "/api/v1/auth/mfa/verify",
+        headers: unenrolledHeaders,
+        payload: { totp_code: setupCode },
+      });
+      assert.equal(verified.statusCode, 200, verified.body);
+      assert.equal(verified.json().enabled, true);
+      assert.equal(
+        (
+          await app.inject({
+            method: "POST",
+            url: "/api/v1/auth/mfa/setup",
+            headers: unenrolledHeaders,
+          })
+        ).statusCode,
+        409,
+      );
       const slot = randomUUID();
       await setup.query(
         "INSERT INTO availability_slots(id,doctor_id,starts_at,ends_at,status) VALUES($1,$2,$3,$4,$5)",
@@ -129,6 +176,7 @@ test(
         payload: { email: doctorEmail, password: pass, totp_code: code },
       });
       assert.equal(login.statusCode, 200);
+      assert.equal(login.json().mfa_enabled, true);
       const doctorToken = login.json().access_token;
       assert.equal(
         (

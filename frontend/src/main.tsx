@@ -40,6 +40,7 @@ function formatDate(value: string) {
 
 function App() {
   const [token, setToken] = useState("");
+  const [mfaEnabled, setMfaEnabled] = useState(false);
   const [email, setEmail] = useState("patient01.demo@example.com");
   const [password, setPassword] = useState("Demo-Patient-2026!");
   const [code, setCode] = useState("");
@@ -104,6 +105,7 @@ function App() {
         body: JSON.stringify({ email, password, ...(code ? { totp_code: code } : {}) }),
       });
       setToken(result.access_token);
+      setMfaEnabled(Boolean(result.mfa_enabled));
       setCode("");
       setMessage("Signed in securely.");
       setTimeout(() => void loadVisits(result.access_token), 0);
@@ -213,7 +215,7 @@ function App() {
 
   async function setupMfa() {
     try {
-      setMfaSetup(await call("/auth/mfa/setup"));
+      setMfaSetup(await call("/auth/mfa/setup", { method: "POST" }));
     } catch (error) {
       setMessage((error as Error).message);
     }
@@ -224,6 +226,7 @@ function App() {
     try {
       await call("/auth/mfa/verify", { method: "POST", body: JSON.stringify({ totp_code: mfaCode }) });
       setMfaSetup(null);
+      setMfaEnabled(true);
       setMfaCode("");
       setMessage("MFA enabled. Use a fresh authenticator code next time you sign in.");
     } catch (error) {
@@ -324,7 +327,7 @@ function App() {
         <section className="content workspace">
           <div className="workspace-heading"><div><p className="eyebrow">{role.toUpperCase()} WORKSPACE</p><h2>{role === "patient" ? "Your appointments" : role === "doctor" ? "Assigned consultations" : "Operations overview"}</h2></div>
             {role === "admin" && <button className="outline" onClick={() => void loadAnalytics()}>Load analytics</button>}
-            {role !== "patient" && <button className="outline" onClick={() => void setupMfa()}>Set up MFA</button>}
+            {role !== "patient" && !mfaEnabled && <button className="outline" onClick={() => void setupMfa()}>Set up MFA</button>}
           </div>
           {visits.length === 0 && role !== "admin" && <p className="empty">No consultations to show yet.</p>}
           {visits.map((visit) => (

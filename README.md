@@ -70,8 +70,8 @@ docker compose build api
 ### 5. Initialize or migrate the local database
 
 Run the development migration before starting the API. It creates the schema
-for a new database and upgrades the earlier plaintext demo schema in place.
-It does not delete the database volume.
+for a new database, upgrades the earlier plaintext demo schema in place, and
+restores required timestamp defaults. It does not delete the database volume.
 
 ```powershell
 docker compose run --rm api node backend/dist/scripts/migrate-existing-demo-db.js

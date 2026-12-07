@@ -22,11 +22,23 @@ test("health, metrics, OpenAPI JSON, and Swagger UI respond over HTTP", async ()
 
     const contract = await app.inject({ method: "GET", url: "/openapi.yaml" });
     assert.equal(contract.statusCode, 200);
+    assert.match(
+      contract.body,
+      /schema: \{\$ref: '#\/components\/schemas\/Login'\}/,
+    );
     assert.match(contract.body, /Idempotency-Key/);
 
     const docs = await app.inject({ method: "GET", url: "/docs" });
     assert.equal(docs.statusCode, 200);
     assert.match(docs.body, /swagger/i);
+
+    const initializer = await app.inject({
+      method: "GET",
+      url: "/docs/static/swagger-initializer.js",
+    });
+    assert.equal(initializer.statusCode, 200);
+    assert.match(initializer.body, /openapi\.yaml/);
+    assert.match(initializer.body, /urls/);
   } finally {
     await app.close();
   }

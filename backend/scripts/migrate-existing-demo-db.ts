@@ -105,9 +105,17 @@ async function main() {
         row.id,
       ]);
     }
-    await c.query(
-      "ALTER TABLE prescriptions ALTER COLUMN created_at SET DEFAULT now()",
-    );
+    for (const [table, column] of [
+      ["users", "created_at"],
+      ["consultations", "created_at"],
+      ["prescriptions", "created_at"],
+      ["payments", "created_at"],
+      ["audit_logs", "occurred_at"],
+    ]) {
+      await c.query(
+        `ALTER TABLE "${table}" ALTER COLUMN "${column}" SET DEFAULT now()`,
+      );
+    }
     await c.query("COMMIT");
     console.log("Database encryption migration complete; data was preserved.");
   } catch (e) {

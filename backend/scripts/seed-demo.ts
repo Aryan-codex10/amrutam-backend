@@ -146,6 +146,41 @@ try {
         }
       }
     }
+    const now = new Date(),
+      monthStart = new Date(
+        Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+      ),
+      monthEnd = new Date(
+        Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1),
+      );
+    for (
+      let day = monthStart;
+      day < monthEnd;
+      day.setUTCDate(day.getUTCDate() + 1)
+    ) {
+      if (day.getUTCDay() === 0 || day.getUTCDay() === 6) continue;
+      for (let i = 0; i < docIds.length; i++) {
+        for (const [j, hour] of [10, 14].entries()) {
+          const s = new Date(
+              Date.UTC(
+                day.getUTCFullYear(),
+                day.getUTCMonth(),
+                day.getUTCDate(),
+                hour,
+              ),
+            ),
+            e = new Date(s.getTime() + 30 * 60000);
+          if (s <= now) continue;
+          const date = s.toISOString().slice(0, 10),
+            id = stable(`slot:monthly:${i + 1}:${date}:${j + 1}`);
+          const result = await c.query(
+            "INSERT INTO availability_slots(id,doctor_id,starts_at,ends_at,status) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING",
+            [id, docIds[i], s, e, "available"],
+          );
+          slots += result.rowCount ?? 0;
+        }
+      }
+    }
     const states = [
       "booked",
       "in_progress",

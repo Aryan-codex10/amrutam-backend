@@ -95,7 +95,7 @@ await app.register(swagger, {
 });
 await app.register(swaggerUi, {
   routePrefix: "/docs",
-  uiConfig: { url: "/openapi.yaml" },
+  uiConfig: { urls: [{ url: "/openapi.yaml", name: "Amrutam API" }] },
 });
 app.get("/openapi.json", async () => app.swagger());
 const contractPath = [
@@ -132,7 +132,11 @@ function error(status: number, message: string): never {
   e.statusCode = status;
   throw e;
 }
-async function auth(req: FastifyRequest, roles?: Role[]) {
+async function auth(
+  req: FastifyRequest,
+  roles?: Role[],
+  allowMfaEnrollment = false,
+) {
   const h = req.headers.authorization;
   if (!h?.startsWith("Bearer ")) error(401, "Authentication required");
   let sub: string;
@@ -155,7 +159,7 @@ async function auth(req: FastifyRequest, roles?: Role[]) {
   )[0];
   if (!u || !u.is_active) error(401, "Account unavailable");
   if (roles && !roles.includes(u.role)) error(403, "Insufficient role");
-  if (u.role !== "patient" && !u.mfa_enabled)
+  if (u.role !== "patient" && !u.mfa_enabled && !allowMfaEnrollment)
     error(403, "MFA enrollment required");
   req.actor = u;
   return u;
@@ -332,6 +336,7 @@ app.post<{ Body: { email: string; password: string; totp_code?: string } }>(
         access_token: token,
         token_type: "bearer",
         expires_in: Number(env.ACCESS_TOKEN_MINUTES || 15) * 60,
+        mfa_enabled: u.mfa_enabled,
       };
     } catch (e) {
       await c.query("ROLLBACK");
@@ -342,7 +347,7 @@ app.post<{ Body: { email: string; password: string; totp_code?: string } }>(
   },
 );
 app.post("/api/v1/auth/mfa/setup", async (req) => {
-  const u = await auth(req);
+  const u = await auth(req, undefined, true);
   if (u.role === "patient")
     error(403, "MFA enrollment is for privileged accounts only");
   if (u.mfa_enabled) error(409, "MFA is already enabled");
@@ -373,7 +378,7 @@ app.post("/api/v1/auth/mfa/setup", async (req) => {
 app.post<{ Body: { totp_code: string } }>(
   "/api/v1/auth/mfa/verify",
   async (req) => {
-    const u = await auth(req);
+    const u = await auth(req, undefined, true);
     if (u.role === "patient") error(403, "MFA is for privileged accounts");
     if (u.mfa_enabled) error(409, "MFA is already enabled");
     if (!u.mfa_secret) error(409, "Start MFA setup first");
